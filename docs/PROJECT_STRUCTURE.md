@@ -46,8 +46,6 @@ Laravel API and backend application.
 | `backend/.codex/config.toml` | Codex configuration. |
 | `backend/.grok/config.toml` | Grok configuration. |
 | `backend/.pi/mcp.json` | Pi MCP configuration. |
-| `backend/q` | Backend file with an unclear purpose; inspect before relying on it. |
-| `backend/er->wallet()->firstOrCreate(` | Backend file with an expression-like name and unclear purpose; inspect before relying on it. |
 
 ### Application code (`backend/app/`)
 
