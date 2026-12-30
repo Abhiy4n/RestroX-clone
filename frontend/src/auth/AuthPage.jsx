@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { apiRequest, getCsrfCookie } from './api.js'
 import PhoneCountryInput from './PhoneCountryInput.jsx'
 import Dashboard from '../dashboard/Dashboard.jsx'
+import { PageSpinner } from '../ui/Spinner.jsx'
+import { SubmitButton } from '../ui/components.jsx'
+import { useTheme } from '../ui/theme.js'
 import loginIllustration from '../assets/login.svg'
 import './auth.css'
 
@@ -23,6 +26,13 @@ const emptyForm = {
   phone_country_iso2: 'NP',
   password: '',
   password_confirmation: '',
+}
+
+const copy = {
+  login: { title: 'Welcome back', subtitle: 'Sign in to your sandbox workspace.', submit: 'Log in' },
+  register: { title: 'Create your account', subtitle: 'Start testing payments with virtual money.', submit: 'Sign up' },
+  forgot: { title: 'Reset your password', subtitle: 'We’ll email a secure reset link if an account exists.', submit: 'Send reset link' },
+  reset: { title: 'Choose a new password', subtitle: 'Enter your new password below.', submit: 'Reset password' },
 }
 
 const rememberedAccountKey = 'restro.rememberedAccount'
@@ -51,6 +61,7 @@ function saveRememberedAccount(user, method) {
 }
 
 export default function AuthPage() {
+  const [theme, toggleTheme] = useTheme()
   const [rememberedAccount, setRememberedAccount] = useState(readRememberedAccount)
   const [user, setUser] = useState(null)
   const [mode, setMode] = useState('login')
@@ -205,134 +216,115 @@ export default function AuthPage() {
   }
 
   if (loading) {
-    return <main className="auth-shell"><div className="loading-card">Loading your account…</div></main>
+    return <PageSpinner label="Loading your account" />
   }
 
   if (user) {
-    return <Dashboard user={user} onLogout={logout} isLoggingOut={submitting} />
+    return <Dashboard user={user} theme={theme} onToggleTheme={toggleTheme} onLogout={logout} isLoggingOut={submitting} />
   }
 
+  const { title, subtitle, submit: submitLabel } = copy[mode]
+
   return (
-    <main className="auth-shell">
-      <section className={`auth-card${user ? ' auth-card--account' : ''}`} aria-labelledby="auth-title">
-        <div className="auth-art-panel" aria-hidden="true">
-          <img src={loginIllustration} alt="" className="auth-illustration" />
-        </div>
+    <main className="auth">
+      <div className="auth__art" aria-hidden="true">
+        <span className="auth__brand"><span className="brand-mark">R</span>Restro Gateway</span>
+        <img src={loginIllustration} alt="" />
+      </div>
 
-        <div className="auth-content">
-          {user ? (
-            <div className="account-view">
-              <div className="brand-mark" aria-hidden="true">R</div>
-              <p className="eyebrow">RESTRO ACCOUNT</p>
-              <h1 id="auth-title">Welcome, {user.name}</h1>
-              <p className="subtitle">You’re signed in as {user.email}.</p>
-              {message && <p className="notice" role="status">{message}</p>}
-              <div className="account-actions">
-                <a className="button button-google" href="/auth/google/link">
-                  <GoogleIcon /> Connect Google account
-                </a>
-                <button className="button button-primary" onClick={logout} disabled={submitting}>
-                  {submitting ? 'Signing out…' : 'Sign out'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="auth-heading">
-                <p className="eyebrow">RESTRO ACCOUNT</p>
-                <h1 id="auth-title">{mode === 'register' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Choose a new password' : 'Welcome back!'}</h1>
-                <p className="subtitle">{mode === 'register' ? 'Create an account to get started' : mode === 'forgot' ? 'We’ll email a secure reset link if an account exists' : mode === 'reset' ? 'Enter your new password below' : 'Please enter your details'}</p>
-              </div>
+      <section className="auth__panel" aria-labelledby="auth-title">
+        <div className="auth__content" key={mode}>
+          <header>
+            <h1 id="auth-title">{title}</h1>
+            <p>{subtitle}</p>
+          </header>
 
-              {mode === 'login' && rememberedAccount && (
+          {mode === 'login' && rememberedAccount && (
+            <button
+              className="last-account"
+              type="button"
+              onClick={() => {
+                if (rememberedAccount.method === 'google') {
+                  continueWithGoogle()
+                  window.location.assign('/auth/google/redirect?remember=1')
+                } else {
+                  setForm((current) => ({ ...current, email: rememberedAccount.email }))
+                  document.getElementById('password')?.focus()
+                }
+              }}
+            >
+              <span className="avatar" aria-hidden="true">{rememberedAccount.name?.[0] || rememberedAccount.email[0]}</span>
+              <span className="last-account__copy">
+                <strong>{rememberedAccount.email}</strong>
+                <small>{rememberedAccount.method === 'google' ? 'Google account' : 'Email account'}</small>
+              </span>
+              <span className="chip">Last used</span>
+            </button>
+          )}
+
+          <form className="auth__form" onSubmit={submit} noValidate>
+            {mode === 'register' && (
+              <Field label="Full name" name="name" value={form.name} onChange={updateField} error={fieldErrors.name?.[0]} autoComplete="name" />
+            )}
+            <Field label="Email" name="email" type="email" value={form.email} onChange={updateField} error={fieldErrors.email?.[0]} autoComplete="email" />
+            {mode === 'register' && (
+              <PhoneCountryInput
+                value={form.phone_e164}
+                onChange={updatePhone}
+                error={fieldErrors.phone_e164?.[0] || fieldErrors.phone_country_iso2?.[0]}
+              />
+            )}
+            {mode !== 'forgot' && <Field
+              label="Password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              value={form.password}
+              onChange={updateField}
+              error={fieldErrors.password?.[0]}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              trailing={(
                 <button
-                  className="last-account"
+                  className="icon-btn"
                   type="button"
-                  onClick={() => {
-                    if (rememberedAccount.method === 'google') {
-                      continueWithGoogle()
-                      window.location.assign('/auth/google/redirect?remember=1')
-                    } else {
-                      setForm((current) => ({ ...current, email: rememberedAccount.email }))
-                    }
-                  }}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((visible) => !visible)}
                 >
-                  <span className="last-account-avatar" aria-hidden="true">{rememberedAccount.name?.[0] || rememberedAccount.email[0]}</span>
-                  <span className="last-account-details">
-                    <strong>{rememberedAccount.email}</strong>
-                    <small>{rememberedAccount.method === 'google' ? 'Google account' : 'Email account'}</small>
-                  </span>
-                  <span className="last-account-badge">Last used</span>
+                  <EyeIcon crossed={!showPassword} />
                 </button>
               )}
+            />}
+            {['register', 'reset'].includes(mode) && (
+              <Field label="Confirm password" name="password_confirmation" type="password" value={form.password_confirmation} onChange={updateField} error={fieldErrors.password_confirmation?.[0]} autoComplete="new-password" />
+            )}
 
-              <form className={`auth-form${mode === 'register' ? ' auth-form--register' : ''}`} onSubmit={submit} noValidate>
-                {mode === 'register' && (
-                  <Field label="Full name" name="name" value={form.name} onChange={updateField} error={fieldErrors.name?.[0]} autoComplete="name" />
-                )}
-                <Field label="Email" name="email" type="email" value={form.email} onChange={updateField} error={fieldErrors.email?.[0]} autoComplete="email" />
-                {mode === 'register' && (
-                  <PhoneCountryInput
-                    value={form.phone_e164}
-                    onChange={updatePhone}
-                    error={fieldErrors.phone_e164?.[0] || fieldErrors.phone_country_iso2?.[0]}
-                  />
-                )}
-                {mode !== 'forgot' && <Field
-                  label="Password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={updateField}
-                  error={fieldErrors.password?.[0]}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  trailing={mode !== 'login' && (
-                    <button
-                      className="password-toggle"
-                      type="button"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      onClick={() => setShowPassword((visible) => !visible)}
-                    >
-                      <EyeIcon crossed={!showPassword} />
-                    </button>
-                  )}
-                />}
-                {['register', 'reset'].includes(mode) && (
-                  <Field label="Confirm password" name="password_confirmation" type="password" value={form.password_confirmation} onChange={updateField} error={fieldErrors.password_confirmation?.[0]} autoComplete="new-password" />
-                )}
+            {mode === 'login' && (
+              <div className="auth__options">
+                <label>
+                  <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+                  Remember me
+                </label>
+                <button className="text-link" type="button" onClick={() => changeMode('forgot')}>Forgot password?</button>
+              </div>
+            )}
 
-                {mode === 'login' && (
-                  <div className="login-options">
-                    <label className="remember-option">
-                      <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-                      <span>Remember me</span>
-                    </label>
-                    <button className="text-action" type="button" onClick={() => { setMode('forgot'); setMessage('') }}>Forgot password?</button>
-                  </div>
-                )}
+            {message && <p className="auth__notice" role="alert">{message}</p>}
 
-                {message && <p className="notice" role="alert">{message}</p>}
+            <SubmitButton busy={submitting} busyLabel="Please wait…">{submitLabel}</SubmitButton>
+          </form>
 
-                <button className="button button-primary" type="submit" disabled={submitting}>
-                  {submitting ? 'Please wait…' : mode === 'register' ? 'Sign Up' : mode === 'forgot' ? 'Send reset link' : mode === 'reset' ? 'Reset password' : 'Log In'}
-                </button>
-              </form>
+          {['login', 'register'].includes(mode) && <>
+            <div className="auth__divider">or</div>
+            <a className="btn btn--outline auth__google" href={`/auth/google/redirect${remember ? '?remember=1' : ''}`} onClick={continueWithGoogle}>
+              <GoogleIcon /> Continue with Google
+            </a>
+          </>}
 
-              {['login', 'register'].includes(mode) && <>
-                <div className="divider"><span>or continue with</span></div>
-                <a className="button button-google" href={`/auth/google/redirect${remember ? '?remember=1' : ''}`} onClick={continueWithGoogle}>
-                  <GoogleIcon /> Continue with Google
-                </a>
-              </>}
-
-              <p className="switch-mode">
-                {mode === 'register' ? 'Already have an account?' : mode === 'login' ? "Don't have an account?" : 'Remember your password?'}{' '}
-                <button onClick={() => { setMode(mode === 'register' || mode === 'forgot' || mode === 'reset' ? 'login' : 'register'); setMessage('') }}>
-                  {mode === 'register' || mode === 'forgot' || mode === 'reset' ? 'Log In' : 'Sign Up'}
-                </button>
-              </p>
-            </>
-          )}
+          <p className="auth__switch">
+            {mode === 'register' ? 'Already have an account?' : mode === 'login' ? "Don't have an account?" : 'Remember your password?'}{' '}
+            <button className="text-link" type="button" onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}>
+              {mode === 'login' ? 'Sign up' : 'Log in'}
+            </button>
+          </p>
         </div>
       </section>
     </main>
@@ -342,19 +334,19 @@ export default function AuthPage() {
 function Field({ label, name, error, trailing, ...props }) {
   return (
     <div className="field">
-      <span>{label}</span>
-      <div className="field-input-wrap">
+      <label htmlFor={name}>{label}</label>
+      <div className="auth__input">
         <input id={name} name={name} aria-invalid={Boolean(error)} aria-describedby={error ? `${name}-error` : undefined} required {...props} />
         {trailing}
       </div>
-      {error && <small id={`${name}-error`} className="field-error">{error}</small>}
+      {error && <small id={`${name}-error`} className="field__error">{error}</small>}
     </div>
   )
 }
 
 function EyeIcon({ crossed }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="eye-icon">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="icon">
       <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z" stroke="currentColor" strokeWidth="1.7" />
       <circle cx="12" cy="12" r="2.6" stroke="currentColor" strokeWidth="1.7" />
       {crossed && <path d="m4 4 16 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />}

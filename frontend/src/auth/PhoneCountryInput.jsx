@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { defaultCountries, parseCountry, usePhoneInput } from 'react-international-phone'
-import '../styles/motion.css'
+import Icon from '../dashboard/Icon.jsx'
 
 const countries = defaultCountries.map(parseCountry)
 
@@ -69,8 +69,8 @@ export default function PhoneCountryInput({ value, onChange, error }) {
 
   return (
     <div className="field phone-field" ref={containerRef}>
-      <span>Phone number <span className="optional-label">Optional</span></span>
-      <div className="phone-control">
+      <label htmlFor="phone_e164">Phone number <em>optional</em></label>
+      <div className="phone-control" data-invalid={Boolean(error)}>
         <button
           ref={triggerRef}
           className="country-trigger"
@@ -82,10 +82,11 @@ export default function PhoneCountryInput({ value, onChange, error }) {
         >
           <span className="country-flag" aria-hidden="true">{countryFlag(phoneInput.country.iso2)}</span>
           <span>+{phoneInput.country.dialCode}</span>
-          <span className="country-chevron" aria-hidden="true">⌄</span>
+          <Icon name="chevron" />
         </button>
         <input
           ref={phoneInput.inputRef}
+          id="phone_e164"
           className="phone-number-input"
           type="tel"
           name="phone_e164"
@@ -99,7 +100,7 @@ export default function PhoneCountryInput({ value, onChange, error }) {
         />
       </div>
 
-        <div className={`country-menu motion-dropdown${menuOpen ? ' open' : ''}`} aria-hidden={!menuOpen} inert={!menuOpen}>
+        <div className={`country-menu${menuOpen ? ' open' : ''}`} aria-hidden={!menuOpen} inert={!menuOpen}>
           <input
             ref={searchRef}
             className="country-search"
@@ -127,7 +128,7 @@ export default function PhoneCountryInput({ value, onChange, error }) {
             {filteredCountries.length === 0 && <p className="country-empty">No countries found.</p>}
           </div>
         </div>
-      {error && <small id="phone_e164-error" className="field-error">{error}</small>}
+      {error && <small id="phone_e164-error" className="field__error">{error}</small>}
     </div>
   )
 }

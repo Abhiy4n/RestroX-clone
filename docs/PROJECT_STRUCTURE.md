@@ -203,17 +203,34 @@ React and Vite client application.
 | `frontend/public/favicon.svg` | Frontend site favicon. |
 | `frontend/public/icons.svg` | Shared SVG icon definitions. |
 | `frontend/src/App.jsx` | Root frontend component. |
-| `frontend/src/index.css` | Global frontend styles. |
-| `frontend/src/styles/motion.css` | Reusable search, dropdown, navigation, result, and reduced-motion styles. |
+| `frontend/src/index.css` | Global stylesheet entry point; loads Tailwind and the shared UI styles. |
 | `frontend/src/main.jsx` | React application entry point. |
-| `frontend/src/dashboard/Dashboard.jsx` | Authenticated sandbox dashboard and live wallet overview. |
+| `frontend/src/ui/ui.css` | Design tokens and shared component, motion, and reduced-motion styles. |
+| `frontend/src/ui/theme.js` | Light/dark theme hook with system fallback and stored preference. |
+| `frontend/src/ui/toast.js` | Toast store and `toast()` helper. |
+| `frontend/src/ui/Toasts.jsx` | Renders the active toasts. |
+| `frontend/src/ui/format.js` | Date, money, and label formatting helpers. |
+| `frontend/src/ui/Modal.jsx` | Dialog with draft-discard, busy, error, and locked states. |
+| `frontend/src/ui/Menu.jsx` | Popover menu with positioning and keyboard navigation. |
+| `frontend/src/ui/Select.jsx` | Styled dropdown that replaces the native select. |
+| `frontend/src/ui/DateField.jsx` | Date picker with a keyboard-navigable calendar popover. |
+| `frontend/src/ui/Spinner.jsx` | Base and full-page loading spinners. |
+| `frontend/src/ui/Skeleton.jsx` | Skeleton placeholders for text, figures, lists, and charts. |
+| `frontend/src/ui/DataTable.jsx` | Data table with loading, sorting, selection, row menus, and phone card layout. |
+| `frontend/src/ui/components.jsx` | Shared badges, fields, tabs, search, filters, pager, empty, error, and KPI components. |
+| `frontend/src/dashboard/Dashboard.jsx` | Authenticated app shell: sidebar, top bar, page routing, and wallet data loading. |
+| `frontend/src/dashboard/navigation.js` | Sidebar groups, routes, and current-route lookup. |
+| `frontend/src/dashboard/CommandPalette.jsx` | Keyboard-driven search over pages and actions. |
+| `frontend/src/dashboard/Overview.jsx` | Sandbox overview with payment, merchant, key, and wallet summaries. |
+| `frontend/src/dashboard/WalletPages.jsx` | Wallet and transactions pages. |
+| `frontend/src/dashboard/ActivityChart.jsx` | Daily wallet money-in and money-out chart. |
+| `frontend/src/dashboard/ActivityList.jsx` | Shared activity rows and signed amounts. |
+| `frontend/src/dashboard/integration/useList.js` | Loads a searchable, filtered, paginated API list. |
 | `frontend/src/dashboard/Icon.jsx` | Shared dashboard SVG icon renderer. |
-| `frontend/src/dashboard/dashboard.css` | Dashboard layout and component styles based on the approved silver reference. |
+| `frontend/src/dashboard/dashboard.css` | App shell, overview, wallet, and data-page layout styles. |
 | `frontend/src/dashboard/integration/ApiKeysPage.jsx` | API-key listing, issuance, one-time secret, filtering, and revocation interfaces. |
-| `frontend/src/dashboard/integration/IntegrationUi.jsx` | Shared integration modals, badges, pagination, loading, copy, and notice components. |
 | `frontend/src/dashboard/integration/MerchantsPage.jsx` | Merchant listing, creation, editing, detail, and status-management interfaces. |
 | `frontend/src/dashboard/integration/PaymentSessionsPage.jsx` | Project payment listing, summaries, filtering, pagination, and detail interface. |
-| `frontend/src/dashboard/integration/integration.css` | Merchant and API-key visual, responsive, and motion styles. |
 | `frontend/src/dashboard/mockups/CheckoutPreviewPage.jsx` | Interactive hosted-checkout mockup for direct and test-card payments. |
 | `frontend/src/dashboard/mockups/checkout-preview.css` | Responsive styling for the hosted-checkout preview workspace. |
 | `frontend/src/auth/api.js` | Authentication API client helpers. |

@@ -1,123 +1,83 @@
-import { useEffect, useState } from 'react'
-import { apiRequest } from '../../auth/api.js'
+import { useState } from 'react'
+import DataTable from '../../ui/DataTable.jsx'
+import Modal from '../../ui/Modal.jsx'
+import { ColumnsMenu, CopyValue, DetailList, DetailRow, EmptyState, ErrorBanner, FilterToken, Kpi, Pager, Pending, SearchField, StatusBadge, SubmitButton, Tabs } from '../../ui/components.jsx'
+import { formatDate, formatDateTime, formatMoney, titleCase } from '../../ui/format.js'
+import { toast } from '../../ui/toast.js'
 import Icon from '../Icon.jsx'
-import {
-  CopyButton,
-  EmptyState,
-  FilterSelect,
-  LoadingTable,
-  Modal,
-  Pagination,
-  StatusBadge,
-  formatDate,
-} from './IntegrationUi.jsx'
+import { useList } from './useList.js'
 
-const emptySummary = { total: 0, succeeded: 0, volume_minor: 0 }
 const statuses = ['pending', 'succeeded', 'failed', 'cancelled', 'expired']
+const copyFailed = (message) => toast({ type: 'error', title: 'Copy failed', text: message })
+
+const columns = [
+  { key: 'reference', label: 'Payment', locked: true, cell: (row) => <><strong className="cell-main" title={row.merchant_reference}>{row.merchant_reference}</strong><span className="cell-sub">{formatDate(row.created_at)}</span></> },
+  { key: 'payment_id', label: 'Payment ID', cell: (row) => <CopyValue value={row.payment_id} label="Copy payment ID" onError={copyFailed} /> },
+  { key: 'merchant', label: 'Merchant', cell: (row) => <span className="cell-main cell-main--regular" title={row.merchant_name}>{row.merchant_name}</span> },
+  { key: 'amount', label: 'Amount', cell: (row) => <span className="tabular">{formatMoney(row.amount_minor, row.currency)}</span> },
+  { key: 'status', label: 'Status', cell: (row) => <StatusBadge status={row.status} /> },
+]
 
 export default function PaymentSessionsPage() {
-  const [payments, setPayments] = useState([])
-  const [merchants, setMerchants] = useState([])
-  const [summary, setSummary] = useState(emptySummary)
-  const [meta, setMeta] = useState(null)
   const [search, setSearch] = useState('')
-  const [merchantFilter, setMerchantFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [merchantId, setMerchantId] = useState('')
+  const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [selectedPayment, setSelectedPayment] = useState(null)
+  const [hidden, setHidden] = useState([])
+  const [opened, setOpened] = useState(null)
+  const { data, loading, error, refresh } = useList('/api/payments', { search, merchant_id: merchantId, status }, page)
+  const payments = data?.payments || []
+  const summary = data?.summary
+  const filtered = Boolean(search.trim() || merchantId || status)
+  const filterBy = (setter) => (value) => { setter(value); setPage(1) }
+  const show = (value) => (summary ? value() : <Pending waiting={loading} />)
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const timer = window.setTimeout(async () => {
-      setLoading(true)
-      setError('')
-      const query = new URLSearchParams({ page: String(page) })
-      if (search.trim()) query.set('search', search.trim())
-      if (merchantFilter) query.set('merchant_id', merchantFilter)
-      if (statusFilter) query.set('status', statusFilter)
+  function resetView() {
+    setSearch('')
+    setMerchantId('')
+    setStatus('')
+    setPage(1)
+  }
 
-      try {
-        const result = await apiRequest(`/api/payments?${query}`, { signal: controller.signal })
-        setPayments(result.payments || [])
-        setMerchants(result.merchants || [])
-        setSummary(result.summary || emptySummary)
-        setMeta(result.meta || null)
-      } catch (requestError) {
-        if (requestError.name !== 'AbortError') setError(requestError.message)
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    }, 180)
+  return <>
+    <header className="list-head">
+      <p>Checkout sessions created by your merchants. Click a row to open it.</p>
+      <div className="list-head__actions"><SubmitButton type="button" className="btn--outline" busy={loading} busyLabel="Refresh" onClick={refresh}><Icon name="refresh" /> Refresh</SubmitButton></div>
+    </header>
 
-    return () => { 
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [merchantFilter, page, reload, search, statusFilter])
-
-  const successRate = summary.total ? `${Math.round((summary.succeeded / summary.total) * 100)}%` : '0%'
-
-  return <div className="payments-page">
-    <div className="integration-page-head">
-      <div><h1>Payment Sessions</h1><p>Track sandbox checkout sessions created by your projects.</p></div>
-      <button className="secondary-action" type="button" onClick={() => setReload((value) => value + 1)} disabled={loading}><Icon name="refresh" /> Refresh</button>
-    </div>
-
-    <div className="integration-stats">
-      <SummaryCard icon="payment-sessions" label="Total payments" value={summary.total} description="Across all projects" />
-      <SummaryCard icon="active" label="Success rate" value={successRate} description={`${summary.succeeded} succeeded`} />
-      <SummaryCard icon="transactions" label="Successful volume" value={formatMoney(summary.volume_minor)} description="Completed sandbox payments" />
-    </div>
-
-    <section className="integration-panel" aria-labelledby="payment-sessions-title">
-      <div className="payment-panel-header">
-        <div className="payment-section-head"><h2 id="payment-sessions-title">Payment sessions</h2><p>{meta?.total ?? 0} {(meta?.total ?? 0) === 1 ? 'payment' : 'payments'} found</p></div>
-        <div className="integration-filters">
-          <label className="filter-search"><Icon name="search" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="Search payments…" aria-label="Search payments" /></label>
-          <FilterSelect label="Filter by project" value={merchantFilter} options={[{ value: '', label: 'All projects' }, ...merchants.map((merchant) => ({ value: merchant.merchant_id, label: merchant.name }))]} onChange={(value) => { setMerchantFilter(value); setPage(1) }} />
-          <FilterSelect label="Filter by payment status" value={statusFilter} options={[{ value: '', label: 'All statuses' }, ...statuses.map((status) => ({ value: status, label: status[0].toUpperCase() + status.slice(1) }))]} onChange={(value) => { setStatusFilter(value); setPage(1) }} />
-        </div>
-      </div>
-
-      {loading && <LoadingTable columns={7} />}
-      {!loading && error && <EmptyState icon="alert" title="Couldn't load payments" description={error} action={<button className="secondary-action" type="button" onClick={() => setReload((value) => value + 1)}>Try again</button>} />}
-      {!loading && !error && !payments.length && <EmptyState icon="payment-sessions" title="No payments found" description="Create a payment through a project API key or adjust your filters." />}
-      {!loading && !error && payments.length > 0 && <>
-        <div className="integration-table-wrap"><table className="integration-table payments-table"><thead><tr><th>Payment</th><th>Reference</th><th>Project</th><th>Amount</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
-          <tbody>{payments.map((payment) => <tr key={payment.payment_id}>
-            <td className="id-cell"><code>{payment.payment_id}</code></td><td><strong>{payment.merchant_reference}</strong></td><td>{payment.merchant_name}</td><td className="payment-amount">{formatMoney(payment.amount_minor, payment.currency)}</td><td><StatusBadge status={payment.status} /></td><td>{formatDate(payment.created_at)}</td><td><button className="table-action" type="button" onClick={() => setSelectedPayment(payment)}>View</button></td>
-          </tr>)}</tbody>
-        </table></div>
-        <Pagination meta={meta} onPage={setPage} always />
-      </>}
+    <section className="kpi-strip kpi-strip--three card" aria-label="Payment summary">
+      <Kpi label="Total payments" value={show(() => summary.total)} note="Across all merchants" />
+      <Kpi label="Success rate" value={show(() => (summary.total ? `${Math.round((summary.succeeded / summary.total) * 100)}%` : '—'))} note={summary ? `${summary.succeeded} succeeded` : 'Of all payments'} />
+      <Kpi label="Successful volume" value={show(() => formatMoney(summary.volume_minor))} note="Completed sandbox payments" />
     </section>
 
-    <Modal open={Boolean(selectedPayment)} onClose={() => setSelectedPayment(null)} title="Payment details" description={selectedPayment?.merchant_reference}>
-      {selectedPayment && <div className="payment-detail-list">
-        <DetailRow label="Payment ID"><span className="detail-copy-value"><code>{selectedPayment.payment_id}</code><CopyButton value={selectedPayment.payment_id} label="Copy payment ID" /></span></DetailRow>
-        <DetailRow label="Project"><strong>{selectedPayment.merchant_name}</strong></DetailRow>
-        <DetailRow label="Status"><StatusBadge status={selectedPayment.status} /></DetailRow>
-        <DetailRow label="Amount"><strong>{formatMoney(selectedPayment.amount_minor, selectedPayment.currency)}</strong></DetailRow>
-        <DetailRow label="Description">{selectedPayment.description || '—'}</DetailRow>
-        <DetailRow label="Created">{formatDate(selectedPayment.created_at)}</DetailRow>
-        <DetailRow label="Expires">{formatDate(selectedPayment.expires_at)}</DetailRow>
-        <DetailRow label="Paid">{formatDate(selectedPayment.paid_at)}</DetailRow>
-      </div>}
+    <Tabs label="Payment status" value={status} onChange={filterBy(setStatus)} options={[{ value: '', label: 'All' }, ...statuses.map((value) => ({ value, label: titleCase(value) }))]} />
+    <div className="toolbar">
+      <SearchField label="Search payments" value={search} onChange={filterBy(setSearch)} />
+      <FilterToken label="Merchant" value={merchantId} options={(data?.merchants || []).map((merchant) => ({ value: merchant.merchant_id, label: merchant.name }))} onChange={filterBy(setMerchantId)} />
+      <div className="toolbar__end"><ColumnsMenu columns={columns} hidden={hidden} onChange={setHidden} /></div>
+    </div>
+
+    {error && <ErrorBanner message={error} onRetry={refresh} />}
+    {(loading || payments.length > 0) && <>
+      <DataTable label="Payment sessions" columns={columns.filter((column) => !hidden.includes(column.key))} rows={payments} rowKey="payment_id" rowName={(row) => row.merchant_reference} loading={loading} onOpen={setOpened} actions={(row) => [{ label: 'Open', onSelect: () => setOpened(row) }]} />
+      <Pager meta={data?.meta} onPage={setPage} />
+    </>}
+    {!loading && !error && !payments.length && (filtered
+      ? <EmptyState title="No matching payments" description="No payment fits this view. Try another tab, or remove a filter."><button className="btn btn--primary" type="button" onClick={resetView}>Reset view</button></EmptyState>
+      : <EmptyState title="No payments yet" description="Sessions appear here as soon as a merchant creates one with its API key." />)}
+
+    <Modal open={Boolean(opened)} onClose={() => setOpened(null)} title={opened?.merchant_reference} description="Payment details" actions={(close) => <button className="btn btn--primary" type="button" data-autofocus onClick={close}>Close</button>}>
+      {opened && <DetailList>
+        <DetailRow label="Payment ID"><CopyValue value={opened.payment_id} label="Copy payment ID" /></DetailRow>
+        <DetailRow label="Merchant">{opened.merchant_name}</DetailRow>
+        <DetailRow label="Status"><StatusBadge status={opened.status} /></DetailRow>
+        <DetailRow label="Amount">{formatMoney(opened.amount_minor, opened.currency)}</DetailRow>
+        <DetailRow label="Description">{opened.description || '—'}</DetailRow>
+        <DetailRow label="Created">{formatDateTime(opened.created_at)}</DetailRow>
+        <DetailRow label="Expires">{formatDateTime(opened.expires_at)}</DetailRow>
+        <DetailRow label="Paid">{formatDateTime(opened.paid_at)}</DetailRow>
+      </DetailList>}
     </Modal>
-  </div>
-}
-
-function SummaryCard({ icon, label, value, description }) {
-  return <article className="integration-stat"><span className="integration-stat-icon"><Icon name={icon} /></span><span>{label}</span><strong>{value}</strong><small>{description}</small></article>
-}
-
-function DetailRow({ label, children }) {
-  return <div className="detail-info-row"><span>{label}</span><div>{children}</div></div>
-}
-
-function formatMoney(amountMinor, currency = 'NPR') {
-  return `${currency} ${(Number(amountMinor || 0) / 100).toFixed(2)}`
+  </>
 }

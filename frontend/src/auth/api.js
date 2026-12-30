@@ -31,7 +31,8 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const error = new Error(payload?.message || 'The request could not be completed.')
-    error.fields = payload?.errors || {}
+    // Null when the failure is not about specific fields, so callers show the message instead.
+    error.fields = payload?.errors || null
     error.status = response.status
     throw error
   }

@@ -1,238 +1,198 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { apiRequest } from '../../auth/api.js'
+import DataTable from '../../ui/DataTable.jsx'
+import DateField from '../../ui/DateField.jsx'
+import Modal from '../../ui/Modal.jsx'
+import Select from '../../ui/Select.jsx'
+import { ColumnsMenu, CopyButton, DetailList, DetailRow, EmptyState, ErrorBanner, Field, FilterToken, Kpi, Pager, Pending, SearchField, StatusBadge, SubmitButton, Tabs } from '../../ui/components.jsx'
+import { formatDate } from '../../ui/format.js'
+import { toast } from '../../ui/toast.js'
 import Icon from '../Icon.jsx'
-import {
-  CopyButton,
-  EmptyState,
-  FilterSelect,
-  LoadingTable,
-  Modal,
-  Notice,
-  Pagination,
-  StatusBadge,
-  formatDate,
-  useNotice,
-} from './IntegrationUi.jsx'
+import { useList } from './useList.js'
 
-const emptySummary = { total: 0, active: 0, inactive: 0 }
-const earliestExpirationDate = new Date().toISOString().slice(0, 10)
+const emptyKeyForm = { merchant_id: '', name: '', expiration: 'none', custom_expiration: '' }
+
+const expirations = [
+  { value: 'none', label: 'No expiration' },
+  { value: '7', label: '7 days' },
+  { value: '30', label: '30 days' },
+  { value: '90', label: '90 days' },
+  { value: 'custom', label: 'Custom date' },
+]
+
+const columns = [
+  { key: 'name', label: 'Key', locked: true, cell: (row) => <><strong className="cell-main" title={row.name}>{row.name}</strong><code className="cell-sub">{row.key_hint}</code></> },
+  { key: 'merchant', label: 'Merchant', cell: (row) => <span className="cell-main cell-main--regular" title={row.merchant_name}>{row.merchant_name}</span> },
+  { key: 'status', label: 'Status', cell: (row) => <StatusBadge status={row.status} /> },
+  { key: 'created', label: 'Created', cell: (row) => <span className="cell-muted">{formatDate(row.created_at)}</span> },
+  { key: 'expires', label: 'Expires', cell: (row) => <span className="cell-muted">{formatDate(row.expires_at, 'Never')}</span> },
+  { key: 'last_used', label: 'Last used', cell: (row) => <span className="cell-muted">{formatDate(row.last_used_at, 'Never')}</span> },
+]
 
 export default function ApiKeysPage() {
-  return <ApiKeyManager />
-}
-
-export function MerchantCredentials({ merchant }) {
-  return <ApiKeyManager fixedMerchant={merchant} compact />
-}
-
-function ApiKeyManager({ fixedMerchant = null, compact = false }) {
-  const [apiKeys, setApiKeys] = useState([])
-  const [merchants, setMerchants] = useState(fixedMerchant ? [fixedMerchant] : [])
-  const [summary, setSummary] = useState(emptySummary)
-  const [meta, setMeta] = useState(null)
   const [search, setSearch] = useState('')
-  const [merchantFilter, setMerchantFilter] = useState(fixedMerchant?.merchant_id || '')
-  const [statusFilter, setStatusFilter] = useState('')
+  const [merchantId, setMerchantId] = useState('')
+  const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [generateOpen, setGenerateOpen] = useState(false)
-  const [keyForm, setKeyForm] = useState({ merchant_id: fixedMerchant?.merchant_id || '', name: '', expiration: 'none', custom_expiration: '' })
-  const [fieldErrors, setFieldErrors] = useState({})
-  const [saving, setSaving] = useState(false)
-  const [secret, setSecret] = useState(null)
-  const [secretSaved, setSecretSaved] = useState(false)
-  const [revokeTarget, setRevokeTarget] = useState(null)
-  const [notice, showNotice] = useNotice()
+  const [hidden, setHidden] = useState([])
+  const [generating, setGenerating] = useState(false)
+  const { data, loading, error, refresh } = useList('/api/api-keys', { search, merchant_id: merchantId, status }, page)
+  const apiKeys = data?.api_keys || []
+  const merchants = data?.merchants || []
+  const activeMerchants = merchants.filter((merchant) => merchant.status === 'active')
+  const filtered = Boolean(search.trim() || merchantId || status)
+  const filterBy = (setter) => (value) => { setter(value); setPage(1) }
+  const count = (key) => (data ? data.summary[key] : <Pending waiting={loading} />)
 
-  const activeMerchants = useMemo(() => merchants.filter((merchant) => merchant.status === 'active'), [merchants])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const timer = window.setTimeout(async () => {
-      setLoading(true)
-      setError('')
-      const query = new URLSearchParams({ page: String(page) })
-      if (!compact && search.trim()) query.set('search', search.trim())
-      if (!compact && merchantFilter) query.set('merchant_id', merchantFilter)
-      if (!compact && statusFilter) query.set('status', statusFilter)
-      const endpoint = compact
-        ? `/api/merchants/${fixedMerchant.merchant_id}/api-keys?${query}`
-        : `/api/api-keys?${query}`
-
-      try {
-        const result = await apiRequest(endpoint, { signal: controller.signal })
-        setApiKeys(result.api_keys || [])
-        setMeta(result.meta || null)
-        if (!compact) {
-          setSummary(result.summary || emptySummary)
-          setMerchants(result.merchants || [])
-        }
-      } catch (requestError) {
-        if (requestError.name !== 'AbortError') setError(requestError.message)
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    }, compact ? 0 : 180)
-
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [compact, fixedMerchant, merchantFilter, page, reload, search, statusFilter])
-
-  function refresh() {
-    setReload((value) => value + 1)
+  function resetView() {
+    setSearch('')
+    setMerchantId('')
+    setStatus('')
+    setPage(1)
   }
 
   function openGenerate() {
-    const defaultMerchant = fixedMerchant?.status === 'active'
-      ? fixedMerchant.merchant_id
-      : activeMerchants[0]?.merchant_id || ''
-
-    if (!defaultMerchant) {
-      showNotice('Enable or create an active merchant before generating a key.')
-      return
-    }
-
-    setKeyForm({ merchant_id: defaultMerchant, name: '', expiration: 'none', custom_expiration: '' })
-    setFieldErrors({})
-    setGenerateOpen(true)
+    if (activeMerchants.length) setGenerating(true)
+    else toast({ type: 'error', title: 'No active merchant', text: 'Create or re-enable a merchant first.' })
   }
 
-  function updateKeyForm(event) {
-    const { name, value } = event.target
-    setKeyForm((current) => ({ ...current, [name]: value }))
+  return <>
+    <header className="list-head">
+      <p>Credentials that connect your applications to Restro Gateway.</p>
+      <div className="list-head__actions"><button className="btn btn--primary" type="button" onClick={openGenerate} disabled={!data}><Icon name="plus" /> Generate key</button></div>
+    </header>
+
+    <section className="kpi-strip kpi-strip--three card" aria-label="API key summary">
+      <Kpi label="Total keys" value={count('total')} note="Across all merchants" />
+      <Kpi label="Active keys" value={count('active')} note="Available for authentication" />
+      <Kpi label="Revoked or expired" value={count('inactive')} note="No longer valid" />
+    </section>
+
+    <Tabs label="Key status" value={status} onChange={filterBy(setStatus)} options={[{ value: '', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'expired', label: 'Expired' }, { value: 'revoked', label: 'Revoked' }]} />
+    <div className="toolbar">
+      <SearchField label="Search API keys" value={search} onChange={filterBy(setSearch)} />
+      <FilterToken label="Merchant" value={merchantId} options={merchants.map((merchant) => ({ value: merchant.merchant_id, label: merchant.name }))} onChange={filterBy(setMerchantId)} />
+      <div className="toolbar__end"><ColumnsMenu columns={columns} hidden={hidden} onChange={setHidden} /></div>
+    </div>
+
+    <KeyList apiKeys={apiKeys} meta={data?.meta} columns={columns.filter((column) => !hidden.includes(column.key))} loading={loading} error={error} onPage={setPage} onRefresh={refresh}>
+      {filtered
+        ? <EmptyState title="No matching API keys" description="No key fits this view. Try another tab, or remove a filter."><button className="btn btn--primary" type="button" onClick={resetView}>Reset view</button></EmptyState>
+        : <EmptyState title="No API keys yet" description="Generate a sandbox key so an application can authenticate."><button className="btn btn--primary" type="button" onClick={openGenerate}><Icon name="plus" /> Generate key</button></EmptyState>}
+    </KeyList>
+    <GenerateKeyFlow open={generating} merchants={activeMerchants} onClose={() => setGenerating(false)} onCreated={refresh} />
+  </>
+}
+
+export function MerchantCredentials({ merchant }) {
+  const [page, setPage] = useState(1)
+  const [generating, setGenerating] = useState(false)
+  const { data, loading, error, refresh } = useList(`/api/merchants/${merchant.merchant_id}/api-keys`, {}, page)
+  const disabled = merchant.status !== 'active'
+
+  return <>
+    <div className="toolbar">
+      <p className="toolbar__note">{disabled ? 'Re-enable this merchant to generate new keys.' : `Keys issued only for ${merchant.name}.`}</p>
+      <div className="toolbar__end"><button className="btn btn--primary" type="button" onClick={() => setGenerating(true)} disabled={disabled}><Icon name="plus" /> Generate key</button></div>
+    </div>
+    <KeyList apiKeys={data?.api_keys || []} meta={data?.meta} columns={columns.filter((column) => column.key !== 'merchant')} loading={loading} error={error} onPage={setPage} onRefresh={refresh}>
+      <EmptyState title="No API keys yet" description={`Generate a sandbox key so ${merchant.name} can authenticate.`} />
+    </KeyList>
+    <GenerateKeyFlow open={generating} merchants={[merchant]} onClose={() => setGenerating(false)} onCreated={refresh} />
+  </>
+}
+
+function KeyList({ apiKeys, meta, columns: shownColumns, loading, error, onPage, onRefresh, children }) {
+  const [revokeTarget, setRevokeTarget] = useState(null)
+
+  return <>
+    {error && <ErrorBanner message={error} onRetry={onRefresh} />}
+    {(loading || apiKeys.length > 0) && <>
+      <DataTable label="API keys" columns={shownColumns} rows={apiKeys} rowKey="id" rowName={(row) => row.name} loading={loading} actions={(row) => [{ label: row.status === 'revoked' ? 'Already revoked' : 'Revoke', danger: row.status !== 'revoked', disabled: row.status === 'revoked', onSelect: () => setRevokeTarget(row) }]} />
+      <Pager meta={meta} onPage={onPage} />
+    </>}
+    {!loading && !error && !apiKeys.length && children}
+    <RevokeModal apiKey={revokeTarget} onClose={() => setRevokeTarget(null)} onRevoked={onRefresh} />
+  </>
+}
+
+// `merchantCreated` words the dialog as the step after creating that merchant.
+export function GenerateKeyFlow({ open, merchants, merchantCreated = false, onClose, onCreated }) {
+  const [form, setForm] = useState(emptyKeyForm)
+  const [wasOpen, setWasOpen] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [secret, setSecret] = useState(null)
+  const [secretSaved, setSecretSaved] = useState(false)
+  const [copyError, setCopyError] = useState('')
+  const custom = form.expiration === 'custom'
+
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setForm({ ...emptyKeyForm, merchant_id: merchants[0].merchant_id })
+      setFieldErrors({})
+      setFormError('')
+    }
+  }
+
+  function update(name, value) {
+    setForm((current) => ({ ...current, [name]: value }))
     setFieldErrors((current) => ({ ...current, [name]: undefined, expires_at: undefined }))
   }
 
-  async function generateKey(event) {
+  async function generate(event) {
     event.preventDefault()
+    const name = form.name.trim()
     const errors = {}
-    const name = keyForm.name.trim()
-    if (!keyForm.merchant_id) errors.merchant_id = ['Select an active merchant.']
     if (!name) errors.name = ['Enter a key name.']
-    if (name.length > 100) errors.name = ['The key name must not exceed 100 characters.']
 
     let expiresAt = null
-    if (keyForm.expiration === 'custom') {
-      const customDate = new Date(`${keyForm.custom_expiration}T23:59:59`)
-      if (!keyForm.custom_expiration || Number.isNaN(customDate.getTime()) || customDate <= new Date()) {
-        errors.expires_at = ['Choose a future expiration date.']
-      } else {
-        expiresAt = customDate.toISOString()
-      }
-    } else if (keyForm.expiration !== 'none') {
-      expiresAt = new Date(Date.now() + Number(keyForm.expiration) * 86400000).toISOString()
+    if (custom) {
+      const date = new Date(`${form.custom_expiration}T23:59:59`)
+      if (Number.isNaN(date.getTime()) || date <= new Date()) errors.expires_at = ['Choose a future expiration date.']
+      else expiresAt = date.toISOString()
+    } else if (form.expiration !== 'none') {
+      expiresAt = new Date(Date.now() + Number(form.expiration) * 86400000).toISOString()
     }
-
-    if (Object.keys(errors).length) {
-      setFieldErrors(errors)
-      return
-    }
+    setFieldErrors(errors)
+    setFormError('')
+    if (Object.keys(errors).length) return
 
     setSaving(true)
-    setFieldErrors({})
     try {
-      const result = await apiRequest('/api/api-keys', {
-        method: 'POST',
-        body: JSON.stringify({ merchant_id: keyForm.merchant_id, name, expires_at: expiresAt }),
-      })
-      const merchant = merchants.find((item) => item.merchant_id === keyForm.merchant_id) || fixedMerchant
-      setGenerateOpen(false)
+      const result = await apiRequest('/api/api-keys', { method: 'POST', body: JSON.stringify({ merchant_id: form.merchant_id, name, expires_at: expiresAt }) })
       setSecretSaved(false)
-      setSecret({ value: result.secret, apiKey: result.api_key, merchantName: merchant?.name || result.api_key.merchant_name })
-      refresh()
+      setCopyError('')
+      setSecret({ value: result.secret, name: result.api_key.name, merchantName: result.api_key.merchant_name })
+      onClose()
+      onCreated()
     } catch (requestError) {
-      setFieldErrors(requestError.fields || {})
-      if (!requestError.fields) showNotice(requestError.message)
+      if (requestError.fields) setFieldErrors(requestError.fields)
+      else setFormError(requestError.message)
     } finally {
       setSaving(false)
     }
   }
-
-  async function revokeKey() {
-    if (!revokeTarget) return
-    setSaving(true)
-    try {
-      await apiRequest(`/api/api-keys/${revokeTarget.id}/revoke`, { method: 'POST' })
-      setRevokeTarget(null)
-      refresh()
-      showNotice('API key revoked.')
-    } catch (requestError) {
-      showNotice(requestError.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const table = <ApiKeyTable
-    apiKeys={apiKeys}
-    loading={loading}
-    error={error}
-    meta={meta}
-    onPage={setPage}
-    onRetry={refresh}
-    onGenerate={openGenerate}
-    onRevoke={setRevokeTarget}
-    alwaysPaginate={!compact}
-  />
 
   return <>
-    {!compact && <div className="api-keys-page">
-      <div className="integration-page-head">
-        <div><h1>API Keys</h1><p>Manage credentials used to connect applications to Restro Gateway.</p></div>
-        <button className="primary-action" type="button" onClick={openGenerate}><Icon name="plus" /> Generate key</button>
-      </div>
-      <div className="integration-stats">
-        <SummaryCard icon="key" label="Total keys" value={summary.total} description="Across all merchants" />
-        <SummaryCard icon="active" label="Active keys" value={summary.active} description="Available for authentication" />
-        <SummaryCard icon="disabled" label="Revoked / expired" value={summary.inactive} description="No longer valid" />
-      </div>
-      <section className="integration-panel" aria-labelledby="api-credentials-title">
-        <div className="api-key-panel-header">
-          <div className="api-key-section-head"><h2 id="api-credentials-title">API credentials</h2><p>{meta?.total ?? 0} {(meta?.total ?? 0) === 1 ? 'key' : 'keys'} issued</p></div>
-          <div className="integration-filters">
-            <label className="filter-search"><Icon name="search" /><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="Search API keys…" aria-label="Search API keys" /></label>
-            <FilterSelect label="Filter by merchant" value={merchantFilter} options={[{ value: '', label: 'All merchants' }, ...merchants.map((merchant) => ({ value: merchant.merchant_id, label: merchant.name }))]} onChange={(value) => { setMerchantFilter(value); setPage(1) }} />
-            <FilterSelect label="Filter by key status" value={statusFilter} options={[{ value: '', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'expired', label: 'Expired' }, { value: 'revoked', label: 'Revoked' }]} onChange={(value) => { setStatusFilter(value); setPage(1) }} />
-          </div>
-        </div>
-        {table}
-      </section>
-    </div>}
-
-    {compact && <section className="credentials-section">
-      <div className="credentials-heading"><div><h3>API credentials</h3><p>Keys issued only for {fixedMerchant.name}.</p></div><button className="primary-action" type="button" onClick={openGenerate} disabled={fixedMerchant.status !== 'active'}><Icon name="plus" /> Generate key</button></div>
-      <div className="integration-panel">{table}</div>
-    </section>}
-
     <Modal
-      open={generateOpen}
-      onClose={() => !saving && setGenerateOpen(false)}
-      title="Generate API key"
-      description="Create a secret sandbox credential for one merchant."
-      footer={<><button className="secondary-action" type="button" onClick={() => setGenerateOpen(false)} disabled={saving}>Cancel</button><button className="primary-action" type="submit" form="generate-key-form" disabled={saving}>{saving ? <><span className="compact-spinner" /> Generating…</> : 'Generate key'}</button></>}
+      open={open}
+      onClose={onClose}
+      busy={saving}
+      dirty={Boolean(form.name.trim()) || form.expiration !== 'none'}
+      error={formError}
+      title={merchantCreated ? 'Merchant created. Add an API key?' : 'Generate API key'}
+      description={merchantCreated ? `${merchants[0]?.name} needs a secret key to connect. You can also do this later.` : 'Create a secret sandbox credential for one merchant.'}
+      actions={(close) => <><button className="btn btn--outline" type="button" onClick={close} disabled={saving}>{merchantCreated ? 'Not now' : 'Cancel'}</button><SubmitButton form="generate-key-form" busy={saving} busyLabel="Generating…">Generate key</SubmitButton></>}
     >
-      <form id="generate-key-form" className="integration-form" onSubmit={generateKey} noValidate>
-        <FormField label="Merchant" error={fieldErrors.merchant_id?.[0]}>
-          <select data-autofocus={!fixedMerchant || undefined} name="merchant_id" value={keyForm.merchant_id} onChange={updateKeyForm} disabled={Boolean(fixedMerchant)}>
-            {activeMerchants.map((merchant) => <option value={merchant.merchant_id} key={merchant.merchant_id}>{merchant.name}</option>)}
-          </select>
-        </FormField>
-        <FormField label="Key name" error={fieldErrors.name?.[0]} hint="Use a name that identifies where this key will be used.">
-          <input data-autofocus={Boolean(fixedMerchant) || undefined} name="name" value={keyForm.name} onChange={updateKeyForm} maxLength="100" placeholder="e.g. HMS Development" />
-        </FormField>
-        <div className="form-split">
-          <FormField label="Expiration" error={fieldErrors.expires_at?.[0]}>
-            <select name="expiration" value={keyForm.expiration} onChange={updateKeyForm}>
-              <option value="none">No expiration</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="custom">Custom date</option>
-            </select>
-          </FormField>
-          {keyForm.expiration === 'custom' && <FormField label="Custom date" error={fieldErrors.expires_at?.[0]}><input type="date" name="custom_expiration" min={earliestExpirationDate} value={keyForm.custom_expiration} onChange={updateKeyForm} /></FormField>}
-        </div>
-        <p className="quiet-note">Your secret is shown only once. Copy it before closing the next dialog.</p>
+      <form id="generate-key-form" className="form-grid" onSubmit={generate} noValidate>
+        <Field label="Key name" wide hint="Name where this key will be used." error={fieldErrors.name?.[0]}><input data-autofocus name="name" value={form.name} onChange={(event) => update('name', event.target.value)} maxLength="100" placeholder="e.g. HMS Development" aria-invalid={Boolean(fieldErrors.name)} /></Field>
+        <Field group label="Merchant" error={fieldErrors.merchant_id?.[0]}><Select label="Merchant" value={form.merchant_id} options={merchants.map((merchant) => ({ value: merchant.merchant_id, label: merchant.name }))} onChange={(value) => update('merchant_id', value)} disabled={merchants.length === 1} invalid={Boolean(fieldErrors.merchant_id)} /></Field>
+        <Field group label="Expiration" error={custom ? undefined : fieldErrors.expires_at?.[0]}><Select label="Expiration" value={form.expiration} options={expirations} onChange={(value) => update('expiration', value)} /></Field>
+        {custom && <Field group label="Expires on" wide error={fieldErrors.expires_at?.[0]}><DateField label="Expires on" notBeforeToday value={form.custom_expiration} onChange={(value) => update('custom_expiration', value)} invalid={Boolean(fieldErrors.expires_at)} /></Field>}
+        <p className="form-note">The secret is shown only once, in the next step.</p>
       </form>
     </Modal>
 
@@ -240,50 +200,50 @@ function ApiKeyManager({ fixedMerchant = null, compact = false }) {
       open={Boolean(secret)}
       onClose={() => {}}
       lockDismiss
-      hideClose
+      error={copyError}
       title="API key created"
-      description="Your new secret key is ready."
-      footer={<button className="primary-action" type="button" disabled={!secretSaved} onClick={() => { setSecret(null); setSecretSaved(false); showNotice('API key created.') }}>I've saved the key</button>}
+      description="Copy the secret now. It will not be shown again."
+      actions={() => <button className="btn btn--primary" type="button" disabled={!secretSaved} onClick={() => { setSecret(null); toast({ title: 'API key created', text: secret.name }) }}>Done</button>}
     >
-      <div className="secret-context"><span>Merchant</span><strong>{secret?.merchantName}</strong><span>Key name</span><strong>{secret?.apiKey.name}</strong></div>
-      <div className="secret-warning">This secret is shown only once. Copy and store it securely before closing.</div>
-      <div className="secret-value"><code>{secret?.value}</code>{secret && <CopyButton value={secret.value} label="Copy secret key" onError={showNotice} />}</div>
-      <label className="secret-acknowledgment"><input type="checkbox" checked={secretSaved} onChange={(event) => setSecretSaved(event.target.checked)} /> <span>I have securely saved this key.</span></label>
+      <DetailList>
+        <DetailRow label="Merchant">{secret?.merchantName}</DetailRow>
+        <DetailRow label="Key name">{secret?.name}</DetailRow>
+      </DetailList>
+      <div className="secret-value"><code>{secret?.value}</code>{secret && <CopyButton value={secret.value} label="Copy secret key" onError={setCopyError} />}</div>
+      <label className="secret-check"><input type="checkbox" checked={secretSaved} onChange={(event) => setSecretSaved(event.target.checked)} /> I have securely saved this key</label>
     </Modal>
-
-    <Modal
-      open={Boolean(revokeTarget)}
-      onClose={() => !saving && setRevokeTarget(null)}
-      title="Revoke API key?"
-      description={revokeTarget ? `${revokeTarget.name} · ${revokeTarget.merchant_name}` : ''}
-      footer={<><button className="secondary-action" type="button" onClick={() => setRevokeTarget(null)} disabled={saving}>Cancel</button><button className="danger-action" type="button" onClick={revokeKey} disabled={saving}>{saving ? <><span className="compact-spinner" /> Revoking…</> : 'Revoke key'}</button></>}
-    >
-      <p className="confirmation-copy">This credential will immediately stop authenticating API requests. Revocation cannot be undone; create a replacement key if access is needed again.</p>
-    </Modal>
-
-    <Notice notice={notice} />
   </>
 }
 
-function ApiKeyTable({ apiKeys, loading, error, meta, onPage, onRetry, onGenerate, onRevoke, alwaysPaginate }) {
-  if (loading) return <LoadingTable columns={9} />
-  if (error) return <EmptyState icon="alert" title="Couldn't load API keys" description={error} action={<button className="secondary-action" type="button" onClick={onRetry}>Try again</button>} />
-  if (!apiKeys.length) return <EmptyState icon="key" title="No API keys found" description="Generate a sandbox API key or adjust your filters." action={<button className="primary-action" type="button" onClick={onGenerate}>Generate key</button>} />
+function RevokeModal({ apiKey, onClose, onRevoked }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
-  return <>
-    <div className="integration-table-wrap"><table className="integration-table keys-table"><thead><tr><th>SN</th><th>Key name</th><th>Merchant</th><th>Safe key hint</th><th>Status</th><th>Created</th><th>Expiration</th><th>Last used</th><th>Actions</th></tr></thead>
-      <tbody>{apiKeys.map((apiKey, index) => <tr key={apiKey.id}>
-        <td>{(meta?.from || 1) + index}</td><td><strong>{apiKey.name}</strong></td><td>{apiKey.merchant_name}</td><td><code>{apiKey.key_hint}</code></td><td><StatusBadge status={apiKey.status} /></td><td>{formatDate(apiKey.created_at)}</td><td>{formatDate(apiKey.expires_at)}</td><td>{formatDate(apiKey.last_used_at, 'Never')}</td><td>{apiKey.status !== 'revoked' ? <button className="table-action danger-text" type="button" onClick={() => onRevoke(apiKey)}>Revoke</button> : <span>—</span>}</td>
-      </tr>)}</tbody>
-    </table></div>
-    <Pagination meta={meta} onPage={onPage} always={alwaysPaginate} />
-  </>
-}
+  async function revoke() {
+    setSaving(true)
+    setError('')
+    try {
+      await apiRequest(`/api/api-keys/${apiKey.id}/revoke`, { method: 'POST' })
+      onClose()
+      onRevoked()
+      toast({ type: 'delete', title: 'API key revoked', text: apiKey.name })
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
 
-function SummaryCard({ icon, label, value, description }) {
-  return <article className="integration-stat"><span className="integration-stat-icon"><Icon name={icon} /></span><span>{label}</span><strong>{value}</strong><small>{description}</small></article>
-}
-
-function FormField({ label, error, hint, children }) {
-  return <label className="integration-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}{error && <small className="field-error">{error}</small>}</label>
+  return <Modal
+    className="dialog--small"
+    open={Boolean(apiKey)}
+    onClose={() => { setError(''); onClose() }}
+    busy={saving}
+    error={error}
+    title="Revoke API key?"
+    description={apiKey ? `${apiKey.name} · ${apiKey.merchant_name}` : ''}
+    actions={(close) => <><button className="btn btn--outline" type="button" data-autofocus onClick={close} disabled={saving}>Cancel</button><SubmitButton type="button" className="btn--danger" busy={saving} busyLabel="Revoking…" onClick={revoke}>Revoke key</SubmitButton></>}
+  >
+    <p className="dialog__copy">API requests using this key stop working immediately. This cannot be undone; generate a replacement if access is needed again.</p>
+  </Modal>
 }
