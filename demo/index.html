@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo shop</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>Coffee beans</h1>
+    <p>NPR 500.00</p>
+    <form method="post" action="/pay"><button>Pay now</button></form>
+  </main>
+  <script>
+    const button = document.querySelector('button')
+    document.querySelector('form').addEventListener('submit', () => { button.disabled = true; button.textContent = 'Opening checkout…' })
+    // The browser may restore this page as it was left, so reset the button on the way back.
+    window.addEventListener('pageshow', () => { button.disabled = false; button.textContent = 'Pay now' })
+  </script>
+</body>
+</html>
